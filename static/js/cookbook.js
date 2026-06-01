@@ -343,6 +343,8 @@ export function _buildServeCmd(f, modelName, backend) {
     _vllmArgs.push(`--tensor-parallel-size ${f.tp || '1'}`);
     _vllmArgs.push(`--max-model-len ${f.ctx || '8192'}`);
     _vllmArgs.push(`--gpu-memory-utilization ${f.gpu_mem || '0.90'}`);
+    if (f.vllm_kv_cache_dtype && f.vllm_kv_cache_dtype !== 'auto') _vllmArgs.push(`--kv-cache-dtype ${f.vllm_kv_cache_dtype}`);
+    if (f.vllm_kv_offload_gb && f.vllm_kv_offload_gb.toString().trim()) _vllmArgs.push(`--kv-offloading-size ${f.vllm_kv_offload_gb.toString().trim()}`);
     if (f.swap && f.swap !== '0') _vllmArgs.push(`--swap-space ${f.swap}`);
     _vllmArgs.push(`--dtype ${f.dtype || 'auto'}`);
     if (f.max_seqs && f.max_seqs.toString().trim()) _vllmArgs.push(`--max-num-seqs ${f.max_seqs.toString().trim()}`);
@@ -422,11 +424,16 @@ export function _buildServeCmd(f, modelName, backend) {
     // renders modern GGUF chat templates that the Python bindings' Jinja2
     // rejects (do_tojson ensure_ascii). Fall back to llama_cpp.server.
     // Don't suppress stderr — surface real errors (missing file, lib, OOM).
+    const _llamaMemArgs = [];
+    if (f.llama_cache_k && f.llama_cache_k !== 'f16') _llamaMemArgs.push(`--cache-type-k ${f.llama_cache_k}`);
+    if (f.llama_cache_v && f.llama_cache_v !== 'f16') _llamaMemArgs.push(`--cache-type-v ${f.llama_cache_v}`);
+    if (f.llama_flash_attn && f.llama_flash_attn !== 'auto') _llamaMemArgs.push(`--flash-attn ${f.llama_flash_attn}`);
+    const _llamaMemArgStr = _llamaMemArgs.length ? ` ${_llamaMemArgs.join(' ')}` : '';
     const _lcpServer = `${lcPrefix}${py} -m llama_cpp.server --model ${modelArg} --host 0.0.0.0 --port ${f.port || '8080'} --n_gpu_layers ${f.ngl || '99'} --n_ctx ${f.ctx || '8192'}`;
     if (_isWindows()) {
       cmd += _lcpServer;
     } else {
-      cmd += `${lcPrefix}llama-server --model ${modelArg} --host 0.0.0.0 --port ${f.port || '8080'} -ngl ${f.ngl || '99'} -c ${f.ctx || '8192'}`;
+      cmd += `${lcPrefix}llama-server --model ${modelArg} --host 0.0.0.0 --port ${f.port || '8080'} -ngl ${f.ngl || '99'} -c ${f.ctx || '8192'}${_llamaMemArgStr}`;
       cmd += ` || ${_lcpServer}`;
     }
   } else if (backend === 'ollama') {

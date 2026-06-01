@@ -425,12 +425,28 @@ function _rerenderCachedModels() {
       // Row 2b: Diffusers settings
       const diffDtypeOpts = ['bfloat16','float16','float32'].map(d => `<option value="${d}"${sv('diff_dtype','bfloat16')===d?' selected':''}>${d}</option>`).join('');
       const deviceMapOpts = ['balanced','auto','sequential'].map(d => `<option value="${d}"${sv('diff_device_map','balanced')===d?' selected':''}>${d}</option>`).join('');
+      const vllmKvOpts = ['auto','fp8','fp8_e4m3','fp8_e5m2','bfloat16','float16']
+        .map(d => `<option value="${d}"${sv('vllm_kv_cache_dtype','auto')===d?' selected':''}>${d}</option>`).join('');
+      const llamaCacheTypes = ['f16','q8_0','q4_0','q4_1','q5_0','q5_1','bf16','f32','iq4_nl'];
+      const llamaCacheKOpts = llamaCacheTypes.map(d => `<option value="${d}"${sv('llama_cache_k','f16')===d?' selected':''}>${d}</option>`).join('');
+      const llamaCacheVOpts = llamaCacheTypes.map(d => `<option value="${d}"${sv('llama_cache_v','f16')===d?' selected':''}>${d}</option>`).join('');
+      const llamaFlashOpts = ['auto','on','off'].map(d => `<option value="${d}"${sv('llama_flash_attn','auto')===d?' selected':''}>${d}</option>`).join('');
       panelHtml += `<div class="hwfit-serve-row hwfit-backend-diffusers">`;
       panelHtml += `<label>Dtype${_h('Precision. bfloat16 recommended for Flux, float16 for SD')} <select class="hwfit-sf" data-field="diff_dtype">${diffDtypeOpts}</select></label>`;
       panelHtml += `<label>Device Map${_h('How to place model on GPUs. balanced = split evenly')} <select class="hwfit-sf" data-field="diff_device_map">${deviceMapOpts}</select></label>`;
       panelHtml += `<label>Steps${_h('Default inference steps. More = better quality, slower')} <input type="text" class="hwfit-sf" data-field="diff_steps" value="${esc(sv('diff_steps', ''))}" placeholder="auto" /></label>`;
       panelHtml += `<label>Width${_h('Default output width')} <input type="text" class="hwfit-sf" data-field="diff_width" value="${esc(sv('diff_width', ''))}" placeholder="1024" /></label>`;
       panelHtml += `<label>Height${_h('Default output height')} <input type="text" class="hwfit-sf" data-field="diff_height" value="${esc(sv('diff_height', ''))}" placeholder="1024" /></label>`;
+      panelHtml += `</div>`;
+      // Row 2c: Memory/cache controls. Keep this narrow: fitting and cache
+      // precision knobs that are commonly useful, while rarer flags stay in
+      // Extra args.
+      panelHtml += `<div class="hwfit-serve-row hwfit-backend-vllm hwfit-backend-llamacpp">`;
+      panelHtml += `<label class="hwfit-backend-vllm">${_l('KV Dtype','vLLM KV cache dtype. auto uses the model dtype; fp8 can reduce VRAM at some quality/perf risk.')}<select class="hwfit-sf" data-field="vllm_kv_cache_dtype">${vllmKvOpts}</select></label>`;
+      panelHtml += `<label class="hwfit-backend-vllm">${_l('KV Offload GB','Optional vLLM KV cache CPU offload buffer in GiB. Leave blank unless fitting long context requires it.')}<input type="text" class="hwfit-sf" data-field="vllm_kv_offload_gb" value="${esc(sv('vllm_kv_offload_gb', ''))}" placeholder="off" /></label>`;
+      panelHtml += `<label class="hwfit-backend-llamacpp">${_l('K Cache','llama.cpp KV cache type for keys. q8_0/q4_0 use less VRAM than f16.')}<select class="hwfit-sf" data-field="llama_cache_k">${llamaCacheKOpts}</select></label>`;
+      panelHtml += `<label class="hwfit-backend-llamacpp">${_l('V Cache','llama.cpp KV cache type for values. q8_0/q4_0 use less VRAM than f16.')}<select class="hwfit-sf" data-field="llama_cache_v">${llamaCacheVOpts}</select></label>`;
+      panelHtml += `<label class="hwfit-backend-llamacpp">${_l('Flash Attn','llama.cpp Flash Attention. auto is safest; on can help speed/memory on supported builds.')}<select class="hwfit-sf" data-field="llama_flash_attn">${llamaFlashOpts}</select></label>`;
       panelHtml += `</div>`;
       // Row 3: Checkboxes (vLLM)
       panelHtml += `<div class="hwfit-serve-checks hwfit-backend-vllm hwfit-backend-sglang">`;
@@ -670,6 +686,11 @@ function _rerenderCachedModels() {
             tp: _ex(/--tensor-parallel-size\s+(\d+)/) || '1',
             ctx: _ex(/--max-model-len\s+(\d+)/) || _ex(/--n_ctx\s+(\d+)/) || _ex(/-c\s+(\d+)/) || '8192',
             gpu_mem: _ex(/--gpu-memory-utilization\s+([\d.]+)/) || '0.90',
+            vllm_kv_cache_dtype: _ex(/--kv-cache-dtype\s+(\S+)/) || 'auto',
+            vllm_kv_offload_gb: _ex(/--kv-offloading-size\s+(\S+)/) || '',
+            llama_cache_k: _ex(/(?:--cache-type-k|-ctk)\s+(\S+)/) || 'f16',
+            llama_cache_v: _ex(/(?:--cache-type-v|-ctv)\s+(\S+)/) || 'f16',
+            llama_flash_attn: _ex(/(?:--flash-attn|-fa)\s+(on|off|auto)/) || 'auto',
             swap: _ex(/--swap-space\s+(\d+)/) || '',
             dtype: _ex(/--dtype\s+(\w+)/) || 'auto',
             max_seqs: _ex(/--max-num-seqs\s+(\d+)/) || '',
