@@ -422,8 +422,9 @@ export function _buildServeCmd(f, modelName, backend) {
     const modelArg = _isWindows() ? `"${ggufPath}"` : `"$MODEL_FILE"`;
     // Prefer the native llama-server binary on Linux — its minja templating
     // renders modern GGUF chat templates that the Python bindings' Jinja2
-    // rejects (do_tojson ensure_ascii). Fall back to llama_cpp.server only
-    // when the native binary is missing; do not mask real native errors.
+    // rejects (do_tojson ensure_ascii). Keep the long-standing simple fallback
+    // shape here; diagnosis prioritizes native server errors before fallback
+    // package errors so useful failures stay visible.
     const _llamaMemArgs = [];
     if (f.llama_cache_k && f.llama_cache_k !== 'f16') _llamaMemArgs.push(`--cache-type-k ${f.llama_cache_k}`);
     if (f.llama_cache_v && f.llama_cache_v !== 'f16') _llamaMemArgs.push(`--cache-type-v ${f.llama_cache_v}`);
@@ -441,7 +442,7 @@ export function _buildServeCmd(f, modelName, backend) {
       cmd += _lcpServer;
     } else {
       const _nativeServer = `${lcPrefix}llama-server --model ${modelArg} --host 0.0.0.0 --port ${f.port || '8080'} -ngl ${f.ngl || '99'} -c ${f.ctx || '8192'}${_llamaMemArgStr}${_llamaSpecArgStr}`;
-      cmd += `if command -v llama-server >/dev/null 2>&1; then ${_nativeServer}; else ${_lcpServer}; fi`;
+      cmd += `${_nativeServer} || ${_lcpServer}`;
     }
   } else if (backend === 'ollama') {
     const ollamaName = modelName.split('/').pop().toLowerCase().replace(/[-_]gguf$/i, '');
