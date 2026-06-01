@@ -473,8 +473,8 @@ export function _detectVllmQuantization(modelName, quant = '', extra = '') {
   const existing = `${extra || ''}`;
   if (/(^|\s)--quantization(?:\s|=)/.test(existing)) return '';
   const haystack = `${modelName || ''} ${quant || ''}`.toUpperCase();
-  if (haystack.includes('NVFP4') || haystack.includes('W4A16_NVFP4')) return 'modelopt_fp4';
-  if (String(quant || '').toUpperCase() === 'FP4' || /(^|[-_\s/])FP4($|[-_\s])/.test(haystack)) return 'modelopt_fp4';
+  if (haystack.includes('NVFP4') || haystack.includes('W4A16_NVFP4')) return 'modelopt';
+  if (String(quant || '').toUpperCase() === 'FP4' || /(^|[-_\s/])FP4($|[-_\s])/.test(haystack)) return 'modelopt';
   return '';
 }
 

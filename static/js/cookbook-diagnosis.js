@@ -56,12 +56,12 @@ export const ERROR_PATTERNS = [
       /CUDA out of memory|torch\.cuda\.OutOfMemoryError|CUDA error: out of memory/i.test(text || '')
       && /unquantized_fused_moe_method|W4A16_NVFP4|NVFP4/i.test(text || '')
     ),
-    message: 'NVFP4 MoE weights appear to be loading without ModelOpt FP4 quantization.',
+    message: 'NVFP4 MoE weights appear to be loading without ModelOpt quantization.',
     fixes: [
       {
-        label: 'Retry with modelopt_fp4',
-        show: (panel) => !_cmdHasFlagValue(_currentServeCmd(panel), '--quantization', 'modelopt_fp4'),
-        action: (panel) => _serveAutoRetryReplace(panel, '--quantization', 'modelopt_fp4'),
+        label: 'Retry with modelopt',
+        show: (panel) => !_cmdHasFlagValue(_currentServeCmd(panel), '--quantization', 'modelopt'),
+        action: (panel) => _serveAutoRetryReplace(panel, '--quantization', 'modelopt'),
       },
     ],
   },

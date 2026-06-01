@@ -92,9 +92,9 @@ def setup_cookbook_routes() -> APIRouter:
         patterns = [
             (
                 r"(?s)(CUDA out of memory|torch\.cuda\.OutOfMemoryError|CUDA error: out of memory).*(unquantized_fused_moe_method|W4A16_NVFP4|NVFP4)",
-                "NVFP4 MoE weights appear to be loading without ModelOpt FP4 quantization.",
+                "NVFP4 MoE weights appear to be loading without ModelOpt quantization.",
                 [
-                    {"label": "retry with modelopt_fp4", "op": "replace", "flag": "--quantization", "value": "modelopt_fp4"},
+                    {"label": "retry with modelopt", "op": "replace", "flag": "--quantization", "value": "modelopt"},
                 ],
             ),
             (

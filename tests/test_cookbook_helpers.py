@@ -79,27 +79,27 @@ def test_validate_serve_cmd_accepts_vllm_docker_launch():
     assert _validate_serve_cmd(cmd) == cmd
 
 
-def test_validate_serve_cmd_accepts_vllm_modelopt_fp4_docker_launch():
+def test_validate_serve_cmd_accepts_vllm_modelopt_docker_launch():
     cmd = (
         "docker run --rm --gpus '\"device=0,1\"' "
         '-v "${HF_HOME:-$HOME/.cache/huggingface}:/root/.cache/huggingface" '
         '--env "HF_TOKEN=$HF_TOKEN" -p 8000:8000 --ipc=host '
         "vllm/vllm-openai:cu130-nightly nvidia/Qwen3.6-35B-A3B-NVFP4 "
         "--host 0.0.0.0 --port 8000 --tensor-parallel-size 2 "
-        "--max-model-len 8192 --quantization modelopt_fp4"
+        "--max-model-len 8192 --quantization modelopt"
     )
 
     assert _validate_serve_cmd(cmd) == cmd
 
 
-def test_cookbook_autodetects_nvfp4_modelopt_fp4():
+def test_cookbook_autodetects_nvfp4_modelopt():
     root = Path(__file__).resolve().parents[1]
     cookbook_js = (root / "static/js/cookbook.js").read_text(encoding="utf-8")
     hwfit_js = (root / "static/js/cookbook-hwfit.js").read_text(encoding="utf-8")
 
     assert "function _detectVllmQuantization" in cookbook_js
     assert "NVFP4" in cookbook_js
-    assert "modelopt_fp4" in cookbook_js
+    assert "modelopt" in cookbook_js
     assert "_detectVllmQuantization(modelData.name" in hwfit_js
 
 
