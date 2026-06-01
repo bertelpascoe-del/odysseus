@@ -861,7 +861,7 @@ export async function _serveAutoRetryReplace(panel, flag, value) {
   if (task.remoteHost) _envState.remoteHost = task.remoteHost;
   try {
     uiModule.showToast(`Retrying with ${flag} ${value}...`);
-    await _launchServeTask(task.name, task.payload.repo_id, newCmd);
+    await _launchServeTask(task.name, task.payload.repo_id, newCmd, _parseServeCmdToFields(newCmd), task.remoteHost || '');
   } finally {
     _envState.remoteHost = origHost;
   }
@@ -894,7 +894,7 @@ export async function _serveAutoRetryRemove(panel, flag) {
   if (task.remoteHost) _envState.remoteHost = task.remoteHost;
   try {
     uiModule.showToast(`Retrying without ${flag}...`);
-    await _launchServeTask(task.name, task.payload.repo_id, newCmd);
+    await _launchServeTask(task.name, task.payload.repo_id, newCmd, _parseServeCmdToFields(newCmd), task.remoteHost || '');
   } finally {
     _envState.remoteHost = origHost;
   }
@@ -928,7 +928,7 @@ export async function _serveAutoRetry(panel, flag) {
   if (task.remoteHost) _envState.remoteHost = task.remoteHost;
   try {
     uiModule.showToast(`Retrying with ${flag}...`);
-    await _launchServeTask(task.name, task.payload.repo_id, newCmd);
+    await _launchServeTask(task.name, task.payload.repo_id, newCmd, _parseServeCmdToFields(newCmd), task.remoteHost || '');
   } finally {
     _envState.remoteHost = origHost;
   }
@@ -979,12 +979,22 @@ function _promptEditServeCmd(currentCmd) {
 function _parseServeCmdToFields(cmd) {
   if (!cmd) return null;
   const ex = (re) => { const m = cmd.match(re); return m ? m[1] : ''; };
+  const dockerImage = ex(/\s['"]?((?:[\w.-]+(?::\d+)?\/)?vllm\/vllm-openai(?:-rocm)?:[^\s'"]+)/);
+  const dockerGpuDevices = (() => {
+    const quoted = cmd.match(/--gpus\s+(['"])(.*?)\1/);
+    const raw = quoted ? quoted[2] : ex(/--gpus\s+(\S+)/);
+    const val = String(raw || '').replace(/^['"]|['"]$/g, '');
+    const m = val.match(/device=([0-9,\s]+)/);
+    return m ? m[1].replace(/\s+/g, '') : '';
+  })();
   const fields = {
     backend: cmd.includes('llama_cpp') || cmd.includes('llama-server') ? 'llamacpp'
       : cmd.includes('diffusion_server') ? 'diffusers'
       : cmd.includes('sglang') ? 'sglang'
       : cmd.includes('ollama') ? 'ollama' : 'vllm',
     launch_mode: cmd.includes('docker run') && cmd.includes('vllm/vllm-openai') ? 'docker' : 'cli',
+    docker_runtime: cmd.includes('vllm/vllm-openai-rocm') || cmd.includes('--device /dev/kfd') ? 'rocm' : 'nvidia',
+    docker_image: dockerImage || '',
     port: ex(/--port\s+(\d+)/) || '8000',
     tp: ex(/--tensor-parallel-size\s+(\d+)/) || '1',
     ctx: ex(/--max-model-len\s+(\d+)/) || ex(/--n_ctx\s+(\d+)/) || ex(/-c\s+(\d+)/) || '8192',
@@ -992,7 +1002,7 @@ function _parseServeCmdToFields(cmd) {
     swap: ex(/--swap-space\s+(\d+)/) || '',
     dtype: ex(/--dtype\s+(\w+)/) || 'auto',
     max_seqs: ex(/--max-num-seqs\s+(\d+)/) || '',
-    gpus: ex(/CUDA_VISIBLE_DEVICES=(\S+)/) || '',
+    gpus: ex(/CUDA_VISIBLE_DEVICES=(\S+)/) || dockerGpuDevices || '',
     enforce_eager: cmd.includes('--enforce-eager'),
     trust_remote: cmd.includes('--trust-remote-code'),
     prefix_cache: cmd.includes('--enable-prefix-caching'),
