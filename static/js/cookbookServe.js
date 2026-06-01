@@ -509,6 +509,7 @@ function _rerenderCachedModels() {
       if (list) list.scrollTop = 0;
       item.insertAdjacentHTML('beforeend', panelHtml);
       const panel = item.querySelector('.hwfit-serve-panel');
+      let _cmdManuallyEdited = false;
 
       // Build command preview
       function updateCmd() {
@@ -561,6 +562,33 @@ function _rerenderCachedModels() {
       }
       updateBackendVisibility();
 
+      function _selectedServeTargetForPanel() {
+        let host = panel.querySelector('[data-field="host"]')?.value?.trim() || '';
+        let srv = (_envState.servers || []).find(s => s.host === host) || _selSrv || {};
+        const ssEl = document.getElementById('hwfit-server-select') || document.getElementById('hwfit-dl-server');
+        if (ssEl && ssEl.value != null) {
+          if (ssEl.value === 'local') {
+            host = '';
+            srv = (_envState.servers || []).find(s => !s.host || s.host === 'local') || {};
+          } else {
+            const picked = (_envState.servers || []).find(s => s.host === ssEl.value)
+              || (_envState.servers || [])[parseInt(ssEl.value, 10)];
+            if (picked) {
+              srv = picked;
+              host = picked.host || '';
+            }
+          }
+        }
+        const hostEl = panel.querySelector('[data-field="host"]');
+        if (hostEl) hostEl.value = host;
+        return {
+          host,
+          platform: srv.platform || _es.platform || '',
+          envKind: srv.env || _es.env || '',
+          venvPath: panel.querySelector('[data-field="venv"]')?.value?.trim() || srv.envPath || '',
+        };
+      }
+
       async function updateVllmReadinessNote() {
         const note = panel.querySelector('.hwfit-vllm-readiness-note');
         if (!note) return;
@@ -569,10 +597,7 @@ function _rerenderCachedModels() {
           note.style.display = 'none';
           return;
         }
-        const host = panel.querySelector('[data-field="host"]')?.value?.trim() || '';
-        const venvPath = panel.querySelector('[data-field="venv"]')?.value?.trim() || '';
-        const envKind = _selSrv.env || _es.env || '';
-        const platform = _selSrv.platform || _es.platform || '';
+        const { host, platform, envKind, venvPath } = _selectedServeTargetForPanel();
         note.textContent = 'Checking selected server readiness...';
         note.style.display = '';
         try {
@@ -1220,6 +1245,12 @@ function _rerenderCachedModels() {
           updateCmd();
         });
       });
+      const _serveServerSelect = document.getElementById('hwfit-server-select') || document.getElementById('hwfit-dl-server');
+      _serveServerSelect?.addEventListener('change', () => {
+        _selectedServeTargetForPanel();
+        updateVllmReadinessNote();
+        if (!_cmdManuallyEdited) updateCmd();
+      });
       // Themed +/- buttons next to spec_tokens — step the adjacent number input.
       panel.querySelectorAll('.hwfit-numstep-btn').forEach(btn => {
         btn.addEventListener('click', (e) => {
@@ -1238,7 +1269,6 @@ function _rerenderCachedModels() {
       });
 
       // Track manual edits
-      let _cmdManuallyEdited = false;
       const _cmdTextarea = panel.querySelector('.hwfit-serve-cmd');
       if (_cmdTextarea) _cmdTextarea.addEventListener('input', () => { _cmdManuallyEdited = true; });
 
@@ -1257,6 +1287,7 @@ function _rerenderCachedModels() {
       // Launch button
       panel.querySelector('.hwfit-serve-launch').addEventListener('click', async (ev) => {
         const _launchBtn = ev.currentTarget;
+        if (!_cmdManuallyEdited) await updateVllmReadinessNote();
         if (!_cmdManuallyEdited) updateCmd();
         const launchCmd = _cmdTextarea ? _cmdTextarea.value.trim() : panel._cmd;
         const serveState = {};
