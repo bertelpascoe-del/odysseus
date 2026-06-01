@@ -756,7 +756,7 @@ async function _fetchDependencies() {
       const vllmCliReady = modes.some(m => String(m.label || '').toLowerCase() === 'cli' && m.status === 'ready');
       const vllmDockerReady = modes.some(m => String(m.label || '').toLowerCase() === 'docker' && m.status === 'ready');
       if (isVllm && vllmDockerReady && !vllmCliReady) {
-        addInfo('Docker image available. Python repair only affects CLI mode.');
+        addInfo('Docker image available. Use Serve → vLLM → Mode: Docker, or install CLI separately.');
       }
       if (pipName) {
         const installLabel = isVllm

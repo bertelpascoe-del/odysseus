@@ -349,10 +349,12 @@ function _rerenderCachedModels() {
       const ss = (_byRepo[repo] && typeof _byRepo[repo] === 'object')
         ? _byRepo[repo]
         : (_lastUsed || (_isLegacyFlat ? _allSs : {}));
+      const _serveStateIsRepoSpecific = !!(_byRepo[repo] && typeof _byRepo[repo] === 'object');
       const detectedBackend = _detectBackend(m).backend;
       const defaultBackend = detectedBackend;
       const savedMatchesBackend = (ss.backend || 'vllm') === detectedBackend;
       const sv = (k, def) => (ss[k] !== undefined && savedMatchesBackend) ? ss[k] : def;
+      const _hasExplicitVllmMode = savedMatchesBackend && _hasOwn(ss, 'launch_mode') && (_serveStateIsRepoSpecific || _isLegacyFlat);
       const defaultTp = defaultBackend === 'llamacpp' ? '1' : sv('tp', '1');
       const detectedGpuIds = _allGpuIds(_getGpuToggleTotal?.());
       const defaultGpus = defaultBackend === 'llamacpp'
@@ -362,7 +364,8 @@ function _rerenderCachedModels() {
           : (_es.gpus || detectedGpuIds));
       const tpOpts = [1,2,4,8].map(n => `<option${defaultTp==String(n)?' selected':''}>${n}</option>`).join('');
       const dtypeOpts = ['auto','float16','bfloat16'].map(d => `<option value="${d}"${sv('dtype','auto')===d?' selected':''}>${d}</option>`).join('');
-      const launchModeOpts = [['cli','CLI'], ['docker','Docker']].map(([v,l]) => `<option value="${v}"${sv('launch_mode','cli')===v?' selected':''}>${l}</option>`).join('');
+      const initialLaunchMode = _hasExplicitVllmMode ? sv('launch_mode','cli') : 'cli';
+      const launchModeOpts = [['cli','CLI'], ['docker','Docker']].map(([v,l]) => `<option value="${v}"${initialLaunchMode===v?' selected':''}>${l}</option>`).join('');
       const dockerRuntimeOpts = [['nvidia','NVIDIA'], ['rocm','ROCm']].map(([v,l]) => `<option value="${v}"${sv('docker_runtime','nvidia')===v?' selected':''}>${l}</option>`).join('');
       const _l = (name, tip) => `<span>${name}<span class="hwfit-hint" title="${tip}">?</span></span>`;
       // Build save slots
@@ -394,6 +397,7 @@ function _rerenderCachedModels() {
       panelHtml += `<label class="hwfit-backend-vllm">${_l('Mode','vLLM launch mode. CLI uses vllm on PATH; Docker uses an official vLLM image on the selected server.')}<select class="hwfit-sf" data-field="launch_mode">${launchModeOpts}</select></label>`;
       panelHtml += `<label class="hwfit-backend-vllm hwfit-vllm-docker-mode">${_l('Runtime','Docker GPU runtime for this server')}<select class="hwfit-sf" data-field="docker_runtime">${dockerRuntimeOpts}</select></label>`;
       panelHtml += `<label class="hwfit-backend-vllm hwfit-vllm-docker-mode">${_l('Image','Docker image for vLLM Docker mode')}<input type="text" class="hwfit-sf hwfit-sf-wide" data-field="docker_image" value="${esc(sv('docker_image', ''))}" placeholder="vllm/vllm-openai:latest" /></label>`;
+      panelHtml += `<div class="hwfit-backend-vllm hwfit-vllm-readiness-note" style="display:none;align-self:end;max-width:360px;font-size:11px;line-height:1.35;color:var(--fg-muted);"></div>`;
       panelHtml += `<input type="hidden" class="hwfit-sf" data-field="host" value="${esc(_es.remoteHost || '')}" />`;
       panelHtml += `<label>${_l('venv','Path to Python venv or conda env activate script')}<input type="text" class="hwfit-sf hwfit-sf-wide" data-field="venv" value="${esc(sv('venv', _es.envPath || _srvVenv || ''))}" placeholder="~/venv" /></label>`;
       panelHtml += `<label>${_l('Port','HTTP port for the API server')}<input type="text" class="hwfit-sf" data-field="port" value="${esc(sv('port', _nextAvailablePort()))}" /></label>`;
@@ -556,6 +560,57 @@ function _rerenderCachedModels() {
         });
       }
       updateBackendVisibility();
+
+      async function updateVllmReadinessNote() {
+        const note = panel.querySelector('.hwfit-vllm-readiness-note');
+        if (!note) return;
+        const b = panel.querySelector('[data-field="backend"]')?.value || 'vllm';
+        if (b !== 'vllm' || typeof _fetchBackendReadinessForServe !== 'function') {
+          note.style.display = 'none';
+          return;
+        }
+        const host = panel.querySelector('[data-field="host"]')?.value?.trim() || '';
+        const venvPath = panel.querySelector('[data-field="venv"]')?.value?.trim() || '';
+        const envKind = _selSrv.env || _es.env || '';
+        const platform = _selSrv.platform || _es.platform || '';
+        note.textContent = 'Checking selected server readiness...';
+        note.style.display = '';
+        try {
+          const readiness = await _fetchBackendReadinessForServe(host, platform, envKind, venvPath);
+          const vllm = readiness?.backends?.vllm?.modes || {};
+          const cliOk = !!vllm?.cli?.ok;
+          const dockerOk = !!vllm?.docker?.ok;
+          const images = vllm?.docker?.details?.images || [];
+          const imageEl = panel.querySelector('[data-field="docker_image"]');
+          const modeEl = panel.querySelector('[data-field="launch_mode"]');
+          if (images[0] && imageEl && !imageEl.value.trim()) {
+            imageEl.value = images[0];
+          }
+          let switched = false;
+          if (!_hasExplicitVllmMode && !cliOk && dockerOk && modeEl?.value === 'cli') {
+            modeEl.value = 'docker';
+            switched = true;
+            updateBackendVisibility();
+          }
+          if (switched || (images[0] && imageEl && !imageEl.dataset.readinessApplied)) {
+            if (imageEl) imageEl.dataset.readinessApplied = '1';
+            updateCmd();
+          }
+          const target = readiness?.server?.host ? readiness.server.host : 'local server';
+          if (cliOk) {
+            note.textContent = `vLLM CLI ready on ${target}.`;
+          } else if (dockerOk) {
+            note.textContent = `${switched ? 'Mode switched to Docker. ' : ''}vLLM CLI missing; Docker image detected${images[0] ? `: ${images[0]}` : ''}.`;
+          } else if (readiness?.tools?.docker?.ok) {
+            note.textContent = `vLLM CLI missing; Docker is available but no vllm/vllm-openai image was found on ${target}.`;
+          } else {
+            note.textContent = `vLLM CLI missing and Docker is not ready on ${target}.`;
+          }
+        } catch (err) {
+          note.textContent = `Readiness check unavailable: ${err?.message || err}`;
+        }
+      }
+      updateVllmReadinessNote();
 
       // Wire save slots
       function _loadSlotIntoPanel(slotIdx) {
@@ -1156,8 +1211,12 @@ function _rerenderCachedModels() {
             const extraEl = panel.querySelector('[data-field="extra"]');
             if (extraEl) extraEl.value = '';
             updateBackendVisibility();
+            updateVllmReadinessNote();
           }
-          if (e.target.dataset.field === 'launch_mode') updateBackendVisibility();
+          if (e.target.dataset.field === 'launch_mode') {
+            updateBackendVisibility();
+            updateVllmReadinessNote();
+          }
           updateCmd();
         });
       });

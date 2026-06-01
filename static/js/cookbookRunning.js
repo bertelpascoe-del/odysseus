@@ -1043,7 +1043,17 @@ function _servePreflightMessage(readiness, backend, envKind, fields) {
   if (backend === 'vllm') {
     const launchMode = fields?.launch_mode || 'cli';
     if (launchMode === 'docker') {
-      if (_modeOk(readiness, 'vllm', 'docker')) return '';
+      if (_modeOk(readiness, 'vllm', 'docker')) {
+        const images = _backendMode(readiness, 'vllm', 'docker')?.details?.images || [];
+        const selectedImage = String(fields?.docker_image || '').trim();
+        if (!selectedImage && images[0]) {
+          return `vLLM Docker mode needs an image tag. Use the detected image ${images[0]}, or enter another local vLLM image.`;
+        }
+        if (selectedImage && images.length && !images.includes(selectedImage)) {
+          return `Selected vLLM Docker image ${selectedImage} was not found on the selected ${target}. Use ${images[0]}, pull that image first, or switch mode.`;
+        }
+        return '';
+      }
       const dockerToolOk = !!readiness?.tools?.docker?.ok;
       return dockerToolOk
         ? `vLLM Docker mode is selected, but no local vLLM Docker image was found on the selected ${target}. Pull a vllm/vllm-openai image first, or switch vLLM mode back to CLI.`
@@ -1053,8 +1063,8 @@ function _servePreflightMessage(readiness, backend, envKind, fields) {
     const dockerReady = _modeOk(readiness, 'vllm', 'docker');
     const dockerDetail = _modeDetail(readiness, 'vllm', 'docker');
     return dockerReady
-      ? `vLLM CLI is missing on the selected ${target}. Docker image is available${dockerDetail ? ` (${dockerDetail})` : ''}, but Docker launch mode is not wired yet; use CLI mode only after installing vLLM in the selected env.`
-      : `vLLM CLI is missing on the selected ${target}. Install vLLM in the selected env, or use Docker mode once it is configured.`;
+      ? `vLLM CLI mode is selected, but the selected ${target} does not have a vllm CLI. Docker image is available${dockerDetail ? ` (${dockerDetail})` : ''}. Switch Mode to Docker, or install vLLM CLI in the selected env.`
+      : `vLLM CLI mode is selected, but the selected ${target} does not have a vllm CLI. Install vLLM in the selected env, or switch to Docker after pulling a vllm/vllm-openai image.`;
   }
   if (backend === 'llamacpp') {
     if (_modeOk(readiness, 'llama_cpp', 'native') || _modeOk(readiness, 'llama_cpp', 'python')) return '';
