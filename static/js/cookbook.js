@@ -375,10 +375,10 @@ export function _buildServeCmd(f, modelName, backend) {
         cmd += 'docker run --rm --group-add=video --cap-add=SYS_PTRACE --security-opt seccomp=unconfined --device /dev/kfd --device /dev/dri ';
       } else {
         const gpuOpt = devices ? `--gpus '"device=${devices}"'` : '--gpus all';
-        cmd += `docker run --rm --runtime nvidia ${gpuOpt} `;
+        cmd += `docker run --rm ${gpuOpt} `;
       }
       cmd += `-v ~/.cache/huggingface:/root/.cache/huggingface ${envs.join(' ')} `;
-      cmd += `-p ${f.port || '8000'}:8000 --ipc=host ${_shellQuote(image)} --model ${_shellQuote(modelName)} ${_vllmArgs.join(' ')}`;
+      cmd += `-p ${f.port || '8000'}:8000 --ipc=host ${_shellQuote(image)} ${_shellQuote(modelName)} ${_vllmArgs.join(' ')}`;
     } else {
       if (gpuId) cmd += `CUDA_VISIBLE_DEVICES=${gpuId} `;
       if (f.moe_env) {
