@@ -57,3 +57,22 @@ def test_nvfp4_search_result_is_not_gguf_or_cpu_offload():
     hit = next(r for r in results if r["name"] == "txn545/Qwen3.5-122B-A10B-NVFP4")
     assert hit["quant"] == "NVFP4"
     assert hit["run_mode"] != "cpu_offload"
+
+
+def test_selected_gguf_quant_is_strict_not_lower_quant_fallback():
+    model = {
+        "name": "local/Huge-GGUF",
+        "provider": "local",
+        "parameter_count": "100B",
+        "parameters_raw": 100_000_000_000,
+        "quantization": "Q4_K_M",
+        "context_length": 4096,
+    }
+
+    system = _dual_5060ti_system()
+    system["available_ram_gb"] = 80.0
+    system["total_ram_gb"] = 80.0
+    fit = analyze_model(model, system, target_quant="Q8_0")
+
+    assert fit["quant"] == "Q8_0"
+    assert fit["run_mode"] == "no_fit"

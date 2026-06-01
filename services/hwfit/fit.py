@@ -278,15 +278,6 @@ def analyze_model(model, system, target_quant=None):
 
     result = _try_quant_at(model, quant_to_try, ctx, effective_vram, 0 if native_gpu_only else eff_ram)
 
-    # If target quant doesn't fit and it's not pre-quantized, try lower quants
-    if result is None and not preq and target_quant:
-        from services.hwfit.models import QUANT_HIERARCHY
-        idx = QUANT_HIERARCHY.index(target_quant) if target_quant in QUANT_HIERARCHY else -1
-        for q in QUANT_HIERARCHY[idx + 1:]:
-            result = _try_quant_at(model, q, ctx, effective_vram, 0 if native_gpu_only else eff_ram)
-            if result:
-                break
-
     if result is None:
         # Model doesn't fit on the user's current hardware. Surface it
         # anyway with a "too_tight" badge instead of silently dropping
