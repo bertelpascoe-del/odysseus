@@ -1004,6 +1004,8 @@ function _parseServeCmdToFields(cmd) {
     llama_cache_k: ex(/(?:--cache-type-k|-ctk)\s+(\S+)/) || 'f16',
     llama_cache_v: ex(/(?:--cache-type-v|-ctv)\s+(\S+)/) || 'f16',
     llama_flash_attn: ex(/(?:--flash-attn|-fa)\s+(on|off|auto)/) || 'auto',
+    llama_speculative_mtp: /--spec-type\s+\S*draft-mtp/.test(cmd),
+    llama_spec_tokens: ex(/--spec-draft-n-max\s+(\d+)/) || '3',
     swap: ex(/--swap-space\s+(\d+)/) || '',
     dtype: ex(/--dtype\s+(\w+)/) || 'auto',
     max_seqs: ex(/--max-num-seqs\s+(\d+)/) || '',

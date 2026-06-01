@@ -429,11 +429,18 @@ export function _buildServeCmd(f, modelName, backend) {
     if (f.llama_cache_v && f.llama_cache_v !== 'f16') _llamaMemArgs.push(`--cache-type-v ${f.llama_cache_v}`);
     if (f.llama_flash_attn && f.llama_flash_attn !== 'auto') _llamaMemArgs.push(`--flash-attn ${f.llama_flash_attn}`);
     const _llamaMemArgStr = _llamaMemArgs.length ? ` ${_llamaMemArgs.join(' ')}` : '';
+    const _llamaSpecArgs = [];
+    if (f.llama_speculative_mtp) {
+      const specTokens = parseInt(f.llama_spec_tokens, 10);
+      const specN = Number.isFinite(specTokens) && specTokens > 0 ? specTokens : 3;
+      _llamaSpecArgs.push(`--spec-type draft-mtp --spec-draft-n-max ${specN}`);
+    }
+    const _llamaSpecArgStr = _llamaSpecArgs.length ? ` ${_llamaSpecArgs.join(' ')}` : '';
     const _lcpServer = `${lcPrefix}${py} -m llama_cpp.server --model ${modelArg} --host 0.0.0.0 --port ${f.port || '8080'} --n_gpu_layers ${f.ngl || '99'} --n_ctx ${f.ctx || '8192'}`;
     if (_isWindows()) {
       cmd += _lcpServer;
     } else {
-      cmd += `${lcPrefix}llama-server --model ${modelArg} --host 0.0.0.0 --port ${f.port || '8080'} -ngl ${f.ngl || '99'} -c ${f.ctx || '8192'}${_llamaMemArgStr}`;
+      cmd += `${lcPrefix}llama-server --model ${modelArg} --host 0.0.0.0 --port ${f.port || '8080'} -ngl ${f.ngl || '99'} -c ${f.ctx || '8192'}${_llamaMemArgStr}${_llamaSpecArgStr}`;
       cmd += ` || ${_lcpServer}`;
     }
   } else if (backend === 'ollama') {
