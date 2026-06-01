@@ -18,6 +18,7 @@ import {
   _launchServeTask, _serveAutoFix, _serveAutoRetry, _serveAutoRetryReplace, _serveAutoRetryRemove,
   _startBackgroundMonitor, _syncFromServer,
   _retryDownload, _nextAvailablePort, _processQueue,
+  _fetchBackendReadinessForServe,
 } from './cookbookRunning.js';
 
 import {
@@ -1909,6 +1910,7 @@ initDownload({
 initServe({
   ...shared,
   _launchServeTask,
+  _fetchBackendReadinessForServe,
   _retryDownload,
   _nextAvailablePort,
 });

@@ -1017,7 +1017,7 @@ function _modeDetail(readiness, backend, mode) {
   return m.detail || m.path || m.version || '';
 }
 
-async function _fetchBackendReadinessForServe(host, platform, envKind, envPath) {
+export async function _fetchBackendReadinessForServe(host, platform, envKind, envPath) {
   const params = new URLSearchParams();
   if (host) params.set('host', host);
   const sshPort = _getPort(host);

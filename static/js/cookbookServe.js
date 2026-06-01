@@ -32,6 +32,7 @@ let _getGpuToggleTotal;
 let modelLogo;
 let esc;
 let _launchServeTask;
+let _fetchBackendReadinessForServe;
 let _retryDownload;
 let _nextAvailablePort;
 
@@ -1712,6 +1713,7 @@ export function initServe(shared) {
   modelLogo = shared.modelLogo;
   esc = shared.esc;
   _launchServeTask = shared._launchServeTask;
+  _fetchBackendReadinessForServe = shared._fetchBackendReadinessForServe;
   _retryDownload = shared._retryDownload;
   _nextAvailablePort = shared._nextAvailablePort;
 }
