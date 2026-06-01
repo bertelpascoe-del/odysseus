@@ -13,6 +13,7 @@ from routes.cookbook_helpers import (
     _safe_env_prefix,
     _validate_gpus,
     _validate_repo_id,
+    _validate_serve_cmd,
     _validate_serve_model_id,
     _validate_ssh_port,
 )
@@ -65,6 +66,21 @@ def test_validate_serve_model_id_accepts_cached_local_model_names():
     assert _validate_serve_model_id("DeepSeek-R1-UD-IQ4_XS") == "DeepSeek-R1-UD-IQ4_XS"
     with pytest.raises(HTTPException):
         _validate_serve_model_id("../escape")
+
+def test_validate_serve_cmd_accepts_vllm_docker_launch():
+    cmd = (
+        "docker run --rm --gpus '\"device=0\"' "
+        '-v "${HF_HOME:-$HOME/.cache/huggingface}:/root/.cache/huggingface" '
+        '--env "HF_TOKEN=$HF_TOKEN" -p 8000:8000 --ipc=host '
+        "vllm/vllm-openai:cu130-nightly Qwen/Qwen3-0.6B "
+        "--host 0.0.0.0 --port 8000"
+    )
+    assert _validate_serve_cmd(cmd) == cmd
+
+
+def test_validate_serve_cmd_rejects_docker_shell_payload():
+    with pytest.raises(HTTPException):
+        _validate_serve_cmd("docker run alpine echo ok; touch /tmp/pwned")
 
 
 def test_local_tooling_path_export_prepends_interpreter_bin():
