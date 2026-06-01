@@ -981,7 +981,7 @@ def setup_shell_routes() -> APIRouter:
             qn = shlex.quote(name)
             checks.append(f"if command -v {qn} >/dev/null 2>&1; then echo {qn}=1; echo {qn}_path=$(command -v {qn}); else echo {qn}=0; fi")
         if "docker" in names:
-            checks.append("if command -v docker >/dev/null 2>&1; then docker images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | awk '/^vllm\\/vllm-openai:/ {print}' | paste -sd ',' - | sed 's/^/docker_images=/'; fi")
+            checks.append("if command -v docker >/dev/null 2>&1; then docker images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | awk '/^vllm\\/vllm-openai(-rocm)?:/ {print}' | paste -sd ',' - | sed 's/^/docker_images=/'; fi")
         inner = " ; ".join(checks)
         if host:
             cmd = (
@@ -1269,7 +1269,7 @@ def setup_shell_routes() -> APIRouter:
                     qn = shlex.quote(name)
                     checks.append(f"if command -v {qn} >/dev/null 2>&1; then echo {qn}=1; echo {qn}_path=$(command -v {qn}); else echo {qn}=0; fi")
                 if "docker" in remote_system_names:
-                    checks.append("if command -v docker >/dev/null 2>&1; then docker images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | awk '/^vllm\\/vllm-openai:/ {print}' | paste -sd ',' - | sed 's/^/docker_images=/'; fi")
+                    checks.append("if command -v docker >/dev/null 2>&1; then docker images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | awk '/^vllm\\/vllm-openai(-rocm)?:/ {print}' | paste -sd ',' - | sed 's/^/docker_images=/'; fi")
                 inner = " ; ".join(checks)
                 argv = _ssh_base_argv(host, ssh_port) + [inner]
                 proc = await asyncio.create_subprocess_exec(

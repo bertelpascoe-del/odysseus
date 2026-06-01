@@ -374,14 +374,15 @@ class TestBackendReadiness:
     def test_amd_rocm_hardware_maps_to_rocm_runtime(self):
         payload = _backend_readiness_from_probe(
             package_details={},
-            system_details={},
+            system_details={"docker": {"installed": True, "docker_images": ["vllm/vllm-openai-rocm:nightly"]}},
             hardware={"backend": "rocm", "has_gpu": True, "gpu_name": "AMD Radeon", "gpu_count": 1, "gpu_vram_gb": 16},
             server={},
         )
 
         assert payload["hardware"]["gpu_vendor"] == "amd"
         assert payload["hardware"]["runtime"] == "rocm"
-        assert payload["backends"]["vllm"]["modes"]["docker"]["ok"] is False
+        assert payload["backends"]["vllm"]["modes"]["docker"]["ok"] is True
+        assert payload["backends"]["vllm"]["modes"]["docker"]["details"]["images"] == ["vllm/vllm-openai-rocm:nightly"]
         assert payload["backends"]["llama_cpp"]["modes"]["native"]["action"] == "setup_native_llama_cpp"
 
     def test_native_llama_server_and_python_fallback_are_separate_modes(self):

@@ -362,6 +362,8 @@ function _rerenderCachedModels() {
           : (_es.gpus || detectedGpuIds));
       const tpOpts = [1,2,4,8].map(n => `<option${defaultTp==String(n)?' selected':''}>${n}</option>`).join('');
       const dtypeOpts = ['auto','float16','bfloat16'].map(d => `<option value="${d}"${sv('dtype','auto')===d?' selected':''}>${d}</option>`).join('');
+      const launchModeOpts = [['cli','CLI'], ['docker','Docker']].map(([v,l]) => `<option value="${v}"${sv('launch_mode','cli')===v?' selected':''}>${l}</option>`).join('');
+      const dockerRuntimeOpts = [['nvidia','NVIDIA'], ['rocm','ROCm']].map(([v,l]) => `<option value="${v}"${sv('docker_runtime','nvidia')===v?' selected':''}>${l}</option>`).join('');
       const _l = (name, tip) => `<span>${name}<span class="hwfit-hint" title="${tip}">?</span></span>`;
       // Build save slots
       const _allPresets = _loadPresets();
@@ -389,6 +391,9 @@ function _rerenderCachedModels() {
         : [['vllm','vLLM'],['sglang','SGLang'],['llamacpp','llama.cpp'],['diffusers','Diffusers']];
       const backendOpts = _backendChoices.map(([v,l]) => `<option value="${v}"${defaultBackend===v?' selected':''}>${l}</option>`).join('');
       panelHtml += `<label>${_l('Backend','Inference engine: vLLM, SGLang, llama.cpp, or Diffusers')}<select class="hwfit-sf" data-field="backend">${backendOpts}</select></label>`;
+      panelHtml += `<label class="hwfit-backend-vllm">${_l('Mode','vLLM launch mode. CLI uses vllm on PATH; Docker uses an official vLLM image on the selected server.')}<select class="hwfit-sf" data-field="launch_mode">${launchModeOpts}</select></label>`;
+      panelHtml += `<label class="hwfit-backend-vllm hwfit-vllm-docker-mode">${_l('Runtime','Docker GPU runtime for this server')}<select class="hwfit-sf" data-field="docker_runtime">${dockerRuntimeOpts}</select></label>`;
+      panelHtml += `<label class="hwfit-backend-vllm hwfit-vllm-docker-mode">${_l('Image','Docker image for vLLM Docker mode')}<input type="text" class="hwfit-sf hwfit-sf-wide" data-field="docker_image" value="${esc(sv('docker_image', ''))}" placeholder="vllm/vllm-openai:latest" /></label>`;
       panelHtml += `<input type="hidden" class="hwfit-sf" data-field="host" value="${esc(_es.remoteHost || '')}" />`;
       panelHtml += `<label>${_l('venv','Path to Python venv or conda env activate script')}<input type="text" class="hwfit-sf hwfit-sf-wide" data-field="venv" value="${esc(sv('venv', _es.envPath || _srvVenv || ''))}" placeholder="~/venv" /></label>`;
       panelHtml += `<label>${_l('Port','HTTP port for the API server')}<input type="text" class="hwfit-sf" data-field="port" value="${esc(sv('port', _nextAvailablePort()))}" /></label>`;
@@ -541,9 +546,13 @@ function _rerenderCachedModels() {
       // Show/hide backend-specific sections
       function updateBackendVisibility() {
         const b = panel.querySelector('[data-field="backend"]')?.value || 'vllm';
+        const vllmMode = panel.querySelector('[data-field="launch_mode"]')?.value || 'cli';
         panel.querySelectorAll('[class*="hwfit-backend-"]').forEach(el => {
           const show = el.classList.contains(`hwfit-backend-${b}`);
           el.style.display = show ? '' : 'none';
+        });
+        panel.querySelectorAll('.hwfit-vllm-docker-mode').forEach(el => {
+          el.style.display = (b === 'vllm' && vllmMode === 'docker') ? '' : 'none';
         });
       }
       updateBackendVisibility();
@@ -1148,6 +1157,7 @@ function _rerenderCachedModels() {
             if (extraEl) extraEl.value = '';
             updateBackendVisibility();
           }
+          if (e.target.dataset.field === 'launch_mode') updateBackendVisibility();
           updateCmd();
         });
       });

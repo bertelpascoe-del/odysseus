@@ -984,6 +984,7 @@ function _parseServeCmdToFields(cmd) {
       : cmd.includes('diffusion_server') ? 'diffusers'
       : cmd.includes('sglang') ? 'sglang'
       : cmd.includes('ollama') ? 'ollama' : 'vllm',
+    launch_mode: cmd.includes('docker run') && cmd.includes('vllm/vllm-openai') ? 'docker' : 'cli',
     port: ex(/--port\s+(\d+)/) || '8000',
     tp: ex(/--tensor-parallel-size\s+(\d+)/) || '1',
     ctx: ex(/--max-model-len\s+(\d+)/) || ex(/--n_ctx\s+(\d+)/) || ex(/-c\s+(\d+)/) || '8192',
@@ -1034,12 +1035,20 @@ async function _fetchBackendReadinessForServe(host, platform, envKind, envPath) 
   return data;
 }
 
-function _servePreflightMessage(readiness, backend, envKind) {
+function _servePreflightMessage(readiness, backend, envKind, fields) {
   const target = readiness?.server?.host ? `remote server ${readiness.server.host}` : 'local server';
   if (envKind === 'conda') {
     return '';
   }
   if (backend === 'vllm') {
+    const launchMode = fields?.launch_mode || 'cli';
+    if (launchMode === 'docker') {
+      if (_modeOk(readiness, 'vllm', 'docker')) return '';
+      const dockerToolOk = !!readiness?.tools?.docker?.ok;
+      return dockerToolOk
+        ? `vLLM Docker mode is selected, but no local vLLM Docker image was found on the selected ${target}. Pull a vllm/vllm-openai image first, or switch vLLM mode back to CLI.`
+        : `vLLM Docker mode is selected, but Docker is not available on the selected ${target}. Install/configure Docker there, or switch vLLM mode back to CLI.`;
+    }
     if (_modeOk(readiness, 'vllm', 'cli')) return '';
     const dockerReady = _modeOk(readiness, 'vllm', 'docker');
     const dockerDetail = _modeDetail(readiness, 'vllm', 'docker');
@@ -1084,7 +1093,7 @@ export async function _launchServeTask(shortName, repo, cmd, fields, hostOverrid
     const _fields = fields || _parseServeCmdToFields(cmd) || {};
     const _backend = _fields.backend || _parseServeCmdToFields(cmd)?.backend || 'vllm';
     const readiness = await _fetchBackendReadinessForServe(_host, _hplatform, _usedEnv, _usedEnvPath);
-    const msg = _servePreflightMessage(readiness, _backend, _usedEnv);
+    const msg = _servePreflightMessage(readiness, _backend, _usedEnv, _fields);
     if (msg) {
       console.warn('[cookbook] serve preflight blocked launch', { backend: _backend, host: _host, message: msg, readiness });
       uiModule.showToast(msg, 11000);

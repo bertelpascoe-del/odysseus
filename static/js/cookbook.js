@@ -337,33 +337,55 @@ export function _buildServeCmd(f, modelName, backend) {
   let cmd = '';
   if (backend === 'vllm') {
     const gpuId = f.gpu_id?.trim() || '';
-    if (gpuId) cmd += `CUDA_VISIBLE_DEVICES=${gpuId} `;
-    if (f.moe_env) {
-      const _opts = _detectModelOptimizations(modelName);
-      if (_opts.envVars.length) cmd += _opts.envVars.join(' ') + ' ';
-    }
-    cmd += `vllm serve ${modelName} --host 0.0.0.0 --port ${f.port || '8000'}`;
-    cmd += ` --tensor-parallel-size ${f.tp || '1'}`;
-    cmd += ` --max-model-len ${f.ctx || '8192'}`;
-    cmd += ` --gpu-memory-utilization ${f.gpu_mem || '0.90'}`;
-    if (f.swap && f.swap !== '0') cmd += ` --swap-space ${f.swap}`;
-    cmd += ` --dtype ${f.dtype || 'auto'}`;
-    if (f.max_seqs && f.max_seqs.toString().trim()) cmd += ` --max-num-seqs ${f.max_seqs.toString().trim()}`;
-    if (f.enforce_eager) cmd += ' --enforce-eager';
-    if (f.trust_remote) cmd += ' --trust-remote-code';
-    if (f.prefix_cache) cmd += ' --enable-prefix-caching';
-    if (f.auto_tool) cmd += ` --enable-auto-tool-choice --tool-call-parser ${_detectToolParser(modelName)}`;
-    if (f.expert_parallel) cmd += ' --enable-expert-parallel';
+    const _vllmArgs = [];
+    _vllmArgs.push(`--host 0.0.0.0 --port ${f.launch_mode === 'docker' ? '8000' : (f.port || '8000')}`);
+    _vllmArgs.push(`--tensor-parallel-size ${f.tp || '1'}`);
+    _vllmArgs.push(`--max-model-len ${f.ctx || '8192'}`);
+    _vllmArgs.push(`--gpu-memory-utilization ${f.gpu_mem || '0.90'}`);
+    if (f.swap && f.swap !== '0') _vllmArgs.push(`--swap-space ${f.swap}`);
+    _vllmArgs.push(`--dtype ${f.dtype || 'auto'}`);
+    if (f.max_seqs && f.max_seqs.toString().trim()) _vllmArgs.push(`--max-num-seqs ${f.max_seqs.toString().trim()}`);
+    if (f.enforce_eager) _vllmArgs.push('--enforce-eager');
+    if (f.trust_remote) _vllmArgs.push('--trust-remote-code');
+    if (f.prefix_cache) _vllmArgs.push('--enable-prefix-caching');
+    if (f.auto_tool) _vllmArgs.push(`--enable-auto-tool-choice --tool-call-parser ${_detectToolParser(modelName)}`);
+    if (f.expert_parallel) _vllmArgs.push('--enable-expert-parallel');
     if (f.reasoning_parser) {
       const rp = typeof f.reasoning_parser === 'string' && f.reasoning_parser !== 'true'
         ? f.reasoning_parser : (f._reasoning_parser_value || 'qwen3');
-      cmd += ` --reasoning-parser ${rp}`;
+      _vllmArgs.push(`--reasoning-parser ${rp}`);
     }
     if (f.speculative) {
       const _specMethod = (f.spec_method || 'mtp').trim() || 'mtp';
       const _specToksRaw = parseInt(f.spec_tokens, 10);
       const _specToks = (Number.isFinite(_specToksRaw) && _specToksRaw > 0) ? _specToksRaw : 3;
-      cmd += ` --speculative-config '{"method":"${_specMethod}","num_speculative_tokens":${_specToks}}'`;
+      _vllmArgs.push(`--speculative-config '{"method":"${_specMethod}","num_speculative_tokens":${_specToks}}'`);
+    }
+    if (f.launch_mode === 'docker') {
+      const dockerRuntime = (f.docker_runtime || 'nvidia').trim();
+      const image = (f.docker_image || '').trim()
+        || (dockerRuntime === 'rocm' ? 'vllm/vllm-openai-rocm:latest' : 'vllm/vllm-openai:latest');
+      const devices = (f.gpus || gpuId || '').trim();
+      const envs = ['--env "HF_TOKEN=$HF_TOKEN"'];
+      if (f.moe_env) {
+        const _opts = _detectModelOptimizations(modelName);
+        _opts.envVars.forEach(v => envs.push(`--env ${_shellQuote(v)}`));
+      }
+      if (dockerRuntime === 'rocm') {
+        cmd += 'docker run --rm --group-add=video --cap-add=SYS_PTRACE --security-opt seccomp=unconfined --device /dev/kfd --device /dev/dri ';
+      } else {
+        const gpuOpt = devices ? `--gpus '"device=${devices}"'` : '--gpus all';
+        cmd += `docker run --rm --runtime nvidia ${gpuOpt} `;
+      }
+      cmd += `-v ~/.cache/huggingface:/root/.cache/huggingface ${envs.join(' ')} `;
+      cmd += `-p ${f.port || '8000'}:8000 --ipc=host ${_shellQuote(image)} --model ${_shellQuote(modelName)} ${_vllmArgs.join(' ')}`;
+    } else {
+      if (gpuId) cmd += `CUDA_VISIBLE_DEVICES=${gpuId} `;
+      if (f.moe_env) {
+        const _opts = _detectModelOptimizations(modelName);
+        if (_opts.envVars.length) cmd += _opts.envVars.join(' ') + ' ';
+      }
+      cmd += `vllm serve ${modelName} ${_vllmArgs.join(' ')}`;
     }
   } else if (backend === 'sglang') {
     const gpuId = f.gpu_id?.trim() || '';
