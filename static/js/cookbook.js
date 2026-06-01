@@ -724,8 +724,26 @@ async function _fetchDependencies() {
         }).join('');
         dropdown.appendChild(details);
       }
+      const addInfo = (text) => {
+        const it = document.createElement('div');
+        it.className = 'dropdown-item-compact muted';
+        it.textContent = text;
+        dropdown.appendChild(it);
+      };
+      const isVllm = pkg.name === 'vllm';
+      const vllmCliReady = modes.some(m => String(m.label || '').toLowerCase() === 'cli' && m.status === 'ready');
+      const vllmDockerReady = modes.some(m => String(m.label || '').toLowerCase() === 'docker' && m.status === 'ready');
+      if (isVllm && vllmDockerReady && !vllmCliReady) {
+        addInfo('Docker image available. Python repair only affects CLI mode.');
+      }
       if (pipName) {
-        addItem(pkg.installed ? 'Update Python package' : 'Install/repair Python package', `Run pip ${pkg.installed ? 'install -U' : 'install'} for ${pkgName} in the selected target environment`, async () => {
+        const installLabel = isVllm
+          ? (pkg.installed ? 'Update vLLM CLI package' : 'Install vLLM CLI in selected env')
+          : (pkg.installed ? 'Update Python package' : 'Install/repair Python package');
+        const installTitle = isVllm
+          ? `Run pip ${pkg.installed ? 'install -U' : 'install'} for bare-metal vLLM CLI mode only. Docker mode uses an image tag instead.`
+          : `Run pip ${pkg.installed ? 'install -U' : 'install'} for ${pkgName} in the selected target environment`;
+        addItem(installLabel, installTitle, async () => {
           await _installDep(pipName, pkgName, isLocalOnly, !!pkg.installed, null);
         });
       }
