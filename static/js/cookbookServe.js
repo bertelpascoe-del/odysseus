@@ -529,6 +529,25 @@ function _rerenderCachedModels() {
       const panel = item.querySelector('.hwfit-serve-panel');
       let _cmdManuallyEdited = false;
 
+      function _selectedGpuList() {
+        const raw = panel.querySelector('[data-field="gpus"]')?.value || '';
+        return String(raw).split(',').map(s => s.trim()).filter(Boolean);
+      }
+
+      function _syncVllmTpWithSelectedGpus({ notify = false } = {}) {
+        const backend = panel.querySelector('[data-field="backend"]')?.value || 'vllm';
+        if (backend !== 'vllm') return false;
+        const gpus = _selectedGpuList();
+        if (gpus.length <= 1) return false;
+        const tpEl = panel.querySelector('[data-field="tp"]');
+        if (!tpEl || ![2, 4, 8].includes(gpus.length)) return false;
+        const next = String(gpus.length);
+        if (tpEl.value === next || panel._tpManuallyEdited) return false;
+        tpEl.value = next;
+        if (notify) uiModule.showToast(`TP set to ${next} for ${gpus.length} selected GPUs`, 3500);
+        return true;
+      }
+
       // Build command preview
       function updateCmd() {
         const f = {};
@@ -564,6 +583,7 @@ function _rerenderCachedModels() {
         panel._host = f.host || '';
         return cmd;
       }
+      _syncVllmTpWithSelectedGpus();
       updateCmd();
 
       // Show/hide backend-specific sections
@@ -735,6 +755,7 @@ function _rerenderCachedModels() {
         const _gf = panel.querySelector('[data-field="gpus"]');
         if (_gf) _gf.value = activeGpus.join(',');
         updateBackendVisibility();
+        _syncVllmTpWithSelectedGpus();
         updateCmd();
         panel.querySelectorAll('.cookbook-slot-btn').forEach(b => b.classList.remove('active'));
         panel.querySelector(`.cookbook-slot-btn[data-slot="${slotIdx}"]`)?.classList.add('active');
@@ -911,6 +932,7 @@ function _rerenderCachedModels() {
           const activeBtns = [...panel.querySelectorAll('.cookbook-gpu-btn.active')];
           const active = activeBtns.map(b => b.dataset.gpu).join(',');
           panel.querySelector('[data-field="gpus"]').value = active;
+          _syncVllmTpWithSelectedGpus({ notify: true });
           // Guard: vLLM/SGLang tensor-parallel only works across IDENTICAL GPUs.
           // If the probe knows the per-GPU models and the selection mixes types,
           // warn — serving across a mixed set will fail or run badly.
@@ -1260,12 +1282,17 @@ function _rerenderCachedModels() {
 
       // Update preview on input change
       panel.querySelectorAll('.hwfit-sf').forEach(el => {
-        el.addEventListener('input', updateCmd);
+        el.addEventListener('input', (e) => {
+          if (e.target.dataset.field === 'tp') panel._tpManuallyEdited = true;
+          updateCmd();
+        });
         el.addEventListener('change', (e) => {
+          if (e.target.dataset.field === 'tp') panel._tpManuallyEdited = true;
           if (e.target.dataset.field === 'backend') {
             const extraEl = panel.querySelector('[data-field="extra"]');
             if (extraEl) extraEl.value = '';
             updateBackendVisibility();
+            _syncVllmTpWithSelectedGpus();
             updateVllmReadinessNote();
           }
           if (e.target.dataset.field === 'launch_mode') {

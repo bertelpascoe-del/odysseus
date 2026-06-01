@@ -1052,8 +1052,21 @@ export async function _fetchBackendReadinessForServe(host, platform, envKind, en
   return data;
 }
 
+function _serveFieldPreflightMessage(backend, fields) {
+  if (backend === 'vllm') {
+    const selectedGpus = String(fields?.gpus || '').split(',').map(s => s.trim()).filter(Boolean);
+    const tp = parseInt(fields?.tp || '1', 10) || 1;
+    if (selectedGpus.length > 1 && tp !== selectedGpus.length) {
+      return `vLLM has ${selectedGpus.length} GPUs selected but TP is ${tp}. Set TP to ${selectedGpus.length} so the model is split across the selected GPUs, or select one GPU.`;
+    }
+  }
+  return '';
+}
+
 function _servePreflightMessage(readiness, backend, envKind, fields) {
   const target = readiness?.server?.host ? `remote server ${readiness.server.host}` : 'local server';
+  const fieldMessage = _serveFieldPreflightMessage(backend, fields);
+  if (fieldMessage) return fieldMessage;
   if (envKind === 'conda') {
     return '';
   }
@@ -1119,6 +1132,12 @@ export async function _launchServeTask(shortName, repo, cmd, fields, hostOverrid
   try {
     const _fields = fields || _parseServeCmdToFields(cmd) || {};
     const _backend = _fields.backend || _parseServeCmdToFields(cmd)?.backend || 'vllm';
+    const fieldMsg = _serveFieldPreflightMessage(_backend, _fields);
+    if (fieldMsg) {
+      console.warn('[cookbook] serve preflight blocked launch', { backend: _backend, host: _host, message: fieldMsg });
+      uiModule.showToast(fieldMsg, 11000);
+      return;
+    }
     const readiness = await _fetchBackendReadinessForServe(_host, _hplatform, _usedEnv, _usedEnvPath);
     const msg = _servePreflightMessage(readiness, _backend, _usedEnv, _fields);
     if (msg) {
