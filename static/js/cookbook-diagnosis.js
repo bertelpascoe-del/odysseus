@@ -52,6 +52,20 @@ function _cmdHasFlagValue(cmd, flag, value) {
 
 export const ERROR_PATTERNS = [
   {
+    match: (text) => (
+      /CUDA out of memory|torch\.cuda\.OutOfMemoryError|CUDA error: out of memory/i.test(text || '')
+      && /unquantized_fused_moe_method|W4A16_NVFP4|NVFP4/i.test(text || '')
+    ),
+    message: 'NVFP4 MoE weights appear to be loading without ModelOpt FP4 quantization.',
+    fixes: [
+      {
+        label: 'Retry with modelopt_fp4',
+        show: (panel) => !_cmdHasFlagValue(_currentServeCmd(panel), '--quantization', 'modelopt_fp4'),
+        action: (panel) => _serveAutoRetryReplace(panel, '--quantization', 'modelopt_fp4'),
+      },
+    ],
+  },
+  {
     pattern: /No available memory for the cache blocks|Available KV cache memory:.*-/i,
     message: 'No GPU memory left for KV cache after loading model.',
     fixes: [

@@ -346,6 +346,8 @@ export function _buildServeCmd(f, modelName, backend) {
     if (f.vllm_kv_cache_dtype && f.vllm_kv_cache_dtype !== 'auto') _vllmArgs.push(`--kv-cache-dtype ${f.vllm_kv_cache_dtype}`);
     if (f.vllm_kv_offload_gb && f.vllm_kv_offload_gb.toString().trim()) _vllmArgs.push(`--kv-offloading-size ${f.vllm_kv_offload_gb.toString().trim()}`);
     if (f.swap && f.swap !== '0') _vllmArgs.push(`--swap-space ${f.swap}`);
+    const quantization = _detectVllmQuantization(modelName, f.quant || f.quantization || '', f.extra || '');
+    if (quantization) _vllmArgs.push(`--quantization ${quantization}`);
     _vllmArgs.push(`--dtype ${f.dtype || 'auto'}`);
     if (f.max_seqs && f.max_seqs.toString().trim()) _vllmArgs.push(`--max-num-seqs ${f.max_seqs.toString().trim()}`);
     if (f.enforce_eager) _vllmArgs.push('--enforce-eager');
@@ -465,6 +467,15 @@ export function _buildServeCmd(f, modelName, backend) {
     if (f.diff_harmonize_gpu) cmd += ` --harmonize-gpu ${f.diff_harmonize_gpu}`;
   }
   return cmd;
+}
+
+export function _detectVllmQuantization(modelName, quant = '', extra = '') {
+  const existing = `${extra || ''}`;
+  if (/(^|\s)--quantization(?:\s|=)/.test(existing)) return '';
+  const haystack = `${modelName || ''} ${quant || ''}`.toUpperCase();
+  if (haystack.includes('NVFP4') || haystack.includes('W4A16_NVFP4')) return 'modelopt_fp4';
+  if (String(quant || '').toUpperCase() === 'FP4' || /(^|[-_\s/])FP4($|[-_\s])/.test(haystack)) return 'modelopt_fp4';
+  return '';
 }
 
 /** Get inline logo HTML for a model name/repo_id */

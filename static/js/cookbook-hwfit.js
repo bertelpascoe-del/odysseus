@@ -14,6 +14,7 @@ import {
   _buildDownloadCmd,
   _launchServeTask,
   _detectToolParser,
+  _detectVllmQuantization,
   _lastCacheHost,
   _setLastCacheHost,
   _serverByVal,
@@ -991,6 +992,8 @@ export function _expandModelRow(row, modelData) {
         cmd += ` --tensor-parallel-size ${tp}`;
         cmd += ` --max-model-len ${maxCtx}`;
         cmd += ` --gpu-memory-utilization ${gpuUtil}`;
+        const quantization = _detectVllmQuantization(modelData.name, modelData.quant || modelData.quantization || '');
+        if (quantization) cmd += ` --quantization ${quantization}`;
         cmd += ' --dtype auto';
         cmd += ' --enforce-eager';
         cmd += ' --trust-remote-code';
