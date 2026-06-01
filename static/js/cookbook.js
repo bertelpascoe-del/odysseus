@@ -377,7 +377,7 @@ export function _buildServeCmd(f, modelName, backend) {
         const gpuOpt = devices ? `--gpus '"device=${devices}"'` : '--gpus all';
         cmd += `docker run --rm ${gpuOpt} `;
       }
-      cmd += `-v ~/.cache/huggingface:/root/.cache/huggingface ${envs.join(' ')} `;
+      cmd += `-v "\${HF_HOME:-$HOME/.cache/huggingface}:/root/.cache/huggingface" ${envs.join(' ')} `;
       cmd += `-p ${f.port || '8000'}:8000 --ipc=host ${_shellQuote(image)} ${_shellQuote(modelName)} ${_vllmArgs.join(' ')}`;
     } else {
       if (gpuId) cmd += `CUDA_VISIBLE_DEVICES=${gpuId} `;
