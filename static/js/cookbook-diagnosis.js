@@ -128,10 +128,10 @@ export const ERROR_PATTERNS = [
     ],
   },
   {
-    pattern: /Address already in use|bind.*address.*in use/i,
+    pattern: /Address already in use|bind.*address.*in use|couldn'?t bind HTTP server socket/i,
     message: 'Port is already in use. Another server may be running.',
     fixes: [
-      { label: 'Kill existing vLLM', action: (panel) => _runQuickCmd(panel, 'pkill -f vllm') },
+      { label: 'Check port 8000', action: (panel) => _runQuickCmd(panel, 'ss -ltnp | grep ":8000 " || docker ps --filter publish=8000 --format "{{.Names}} {{.Image}} {{.Ports}}"') },
       { label: 'Use port 8001', action: (panel) => _setPanelField(panel, 'port', '8001') },
     ],
   },
