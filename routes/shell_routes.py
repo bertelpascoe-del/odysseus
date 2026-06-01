@@ -183,6 +183,59 @@ def _package_status_note(name: str, probe: dict) -> str:
     return ""
 
 
+def _mode(label: str, status: str, detail: str = "") -> dict:
+    return {"label": label, "status": status, "detail": detail}
+
+
+def _package_modes(name: str, probe: dict, system_details: dict | None = None) -> list[dict]:
+    binaries = probe.get("binaries") if isinstance(probe.get("binaries"), dict) else {}
+    modules = probe.get("modules") if isinstance(probe.get("modules"), dict) else {}
+    dists = probe.get("dists") if isinstance(probe.get("dists"), dict) else {}
+    system_details = system_details or {}
+
+    if name == "vllm":
+        modes = []
+        cli_path = binaries.get("vllm")
+        modes.append(_mode("CLI", "ready" if cli_path else "missing", cli_path or "No vllm executable on PATH"))
+        docker_images = system_details.get("docker_images") or []
+        if docker_images:
+            modes.append(_mode("Docker", "ready", ", ".join(docker_images[:2])))
+        elif system_details.get("docker"):
+            modes.append(_mode("Docker", "missing", "Docker is installed, but no local vLLM image was found"))
+        if modules.get("vllm", {}).get("found") and not dists.get("vllm"):
+            locs = modules.get("vllm", {}).get("locations") or []
+            modes.append(_mode("Python", "warn", f"Namespace only: {locs[0] if locs else 'unknown path'}"))
+        elif dists.get("vllm") and not cli_path:
+            modes.append(_mode("Python", "warn", f"Package {dists['vllm']} found, but CLI is not on PATH"))
+        return modes
+
+    if name == "llama_cpp":
+        native = binaries.get("llama-server")
+        python_pkg = dists.get("llama-cpp-python")
+        return [
+            _mode("Native", "ready" if native else "missing", native or "No llama-server executable on PATH"),
+            _mode("Python", "ready" if python_pkg else "missing", f"llama-cpp-python {python_pkg}" if python_pkg else "No llama_cpp.server package"),
+        ]
+
+    if name == "diffusers":
+        diffusers = dists.get("diffusers") or ("available" if modules.get("diffusers", {}).get("real_module") else "")
+        torch = dists.get("torch") or ("available" if modules.get("torch", {}).get("real_module") else "")
+        return [
+            _mode("Diffusers", "ready" if diffusers else "missing", str(diffusers or "missing")),
+            _mode("Torch", "ready" if torch else "missing", str(torch or "missing")),
+        ]
+
+    if name == "sglang":
+        version = dists.get("sglang")
+        return [_mode("Python", "ready" if version else "missing", f"sglang {version}" if version else "No sglang package")]
+
+    if name == "hf_transfer":
+        version = dists.get("hf-transfer") or dists.get("hf_transfer")
+        return [_mode("Python", "ready" if version else "missing", f"hf_transfer {version}" if version else "No hf_transfer package")]
+
+    return []
+
+
 def _package_probe_script(names: list[str]) -> str:
     names_lit = ",".join(repr(n) for n in names)
     return f"""
@@ -816,6 +869,7 @@ def setup_shell_routes() -> APIRouter:
         # venv over SSH so a remote `pip install` actually reflects here.
         remote_status: dict = {}
         remote_details: dict = {}
+        remote_system_details: dict = {}
         remote_names = [p["name"] for p in packages if p.get("target") == "remote" and p.get("kind") != "system"]
         remote_system_names = [p["name"] for p in packages if p.get("target") == "remote" and p.get("kind") == "system"]
         if host and remote_names:
@@ -851,7 +905,9 @@ def setup_shell_routes() -> APIRouter:
                 checks = []
                 for name in remote_system_names:
                     qn = shlex.quote(name)
-                    checks.append(f"if command -v {qn} >/dev/null 2>&1; then echo {qn}=1; else echo {qn}=0; fi")
+                    checks.append(f"if command -v {qn} >/dev/null 2>&1; then echo {qn}=1; echo {qn}_path=$(command -v {qn}); else echo {qn}=0; fi")
+                if "docker" in remote_system_names:
+                    checks.append("if command -v docker >/dev/null 2>&1; then docker images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | awk '/^vllm\\/vllm-openai:/ {print}' | paste -sd ',' - | sed 's/^/docker_images=/'; fi")
                 inner = " ; ".join(checks)
                 argv = _ssh_base_argv(host, ssh_port) + [inner]
                 proc = await asyncio.create_subprocess_exec(
@@ -863,6 +919,14 @@ def setup_shell_routes() -> APIRouter:
                     name, sep, value = line.strip().partition("=")
                     if sep and name in remote_system_names:
                         remote_status[name] = value == "1"
+                        remote_system_details.setdefault(name, {})["installed"] = value == "1"
+                    elif sep and name.endswith("_path"):
+                        pkg_name = name[:-5]
+                        if pkg_name in remote_system_names:
+                            remote_system_details.setdefault(pkg_name, {})["path"] = value
+                    elif sep and name == "docker_images":
+                        images = [item for item in value.split(",") if item]
+                        remote_system_details.setdefault("docker", {})["docker_images"] = images
             except ValueError as e:
                 raise HTTPException(400, str(e))
             except Exception:
@@ -870,16 +934,24 @@ def setup_shell_routes() -> APIRouter:
 
         for pkg in packages:
             on_remote = bool(host and pkg.get("target") == "remote")
+            system_detail = remote_system_details.get(pkg["name"], {}) if on_remote else {}
             if on_remote:
                 pkg["installed"] = bool(remote_status.get(pkg["name"], False))
                 probe = remote_details.get(pkg["name"])
                 if isinstance(probe, dict):
+                    if pkg["name"] == "vllm":
+                        probe.setdefault("system", {}).update(remote_system_details.get("docker", {}))
                     pkg["details"] = probe
+                    modes = _package_modes(pkg["name"], probe, remote_system_details.get("docker", {}))
+                    if modes:
+                        pkg["modes"] = modes
                     note = _package_status_note(pkg["name"], probe)
                     if note:
                         pkg["status_note"] = note
             elif pkg.get("kind") == "system":
                 pkg["installed"] = shutil.which(pkg["name"]) is not None
+                if pkg["installed"]:
+                    pkg["status_note"] = f"{pkg['name']}: {shutil.which(pkg['name'])}"
             elif pkg["name"] == "llama_cpp" and shutil.which("llama-server"):
                 pkg["installed"] = True
                 pkg["status_note"] = f"native llama-server: {shutil.which('llama-server')}"
@@ -897,6 +969,8 @@ def setup_shell_routes() -> APIRouter:
                     pkg["installed"] = False
 
             if pkg["name"] == "docker":
+                if system_detail:
+                    pkg["details"] = system_detail
                 status = _docker_row_status(
                     on_remote=on_remote,
                     in_container=_running_in_container() if not on_remote else False,

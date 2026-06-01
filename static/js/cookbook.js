@@ -538,8 +538,22 @@ async function _fetchDependencies() {
     if (!pkgs.length) { list.innerHTML = '<div class="hwfit-loading">No packages found</div>'; return; }
     const _winUnsupported = new Set(['diffusers', 'hf_transfer', 'vllm', 'rembg', 'gfpgan']);
 
+    const _modeState = (pkg) => {
+      const modes = Array.isArray(pkg.modes) ? pkg.modes : [];
+      if (!modes.length) return null;
+      if (modes.some(m => m.status === 'ready')) return 'ready';
+      if (modes.some(m => m.status === 'warn')) return 'warn';
+      return 'missing';
+    };
+
     const _statusTag = (pkg, isLocal, isSystemDep, winBlocked) => {
       if (winBlocked) return `<span class="cookbook-dep-tag cookbook-dep-na">N/A</span>`;
+      const modeState = _modeState(pkg);
+      if (modeState) {
+        const label = pkg.installed ? 'Installed' : (modeState === 'ready' ? 'Partial' : (modeState === 'warn' ? 'Check' : 'Missing'));
+        const cls = modeState === 'ready' || pkg.installed ? 'cookbook-dep-installed' : 'cookbook-dep-na';
+        return `<button class="cookbook-dep-tag ${cls} cookbook-dep-menu-btn" title="View dependency readiness details"><span class="cookbook-dep-installed-label">${label}</span><span class="cookbook-dep-caret">&#9662;</span></button>`;
+      }
       if (pkg.installed && isSystemDep) return `<span class="cookbook-dep-tag cookbook-dep-installed" title="Found on selected server">Installed</span>`;
       if (pkg.installed) return `<button class="cookbook-dep-tag cookbook-dep-installed cookbook-dep-installed-btn" title="Installed — click for actions"><span class="cookbook-dep-installed-label">Installed</span><span class="cookbook-dep-caret">&#9662;</span></button>`;
       if (isSystemDep) {
@@ -555,11 +569,20 @@ async function _fetchDependencies() {
       const isSystemDep = pkg.kind === 'system';
       const winBlocked = !isLocal && _isWindows() && _winUnsupported.has(pkg.name);
       const note = pkg.status_note ? `<div class="memory-item-meta" style="font-size:10px;opacity:0.65;margin-top:3px;">${esc(pkg.status_note)}</div>` : '';
+      const modes = Array.isArray(pkg.modes) ? pkg.modes : [];
+      const modeChips = modes.length
+        ? `<div class="cookbook-dep-modes">` + modes.map(m => {
+            const state = (m.status || 'missing').toLowerCase();
+            const detail = m.detail ? ` title="${esc(m.detail)}"` : '';
+            return `<span class="cookbook-dep-mode cookbook-dep-mode-${esc(state)}"${detail}>${esc(m.label)}</span>`;
+          }).join('') + `</div>`
+        : '';
       return `<div class="cookbook-dep-row${winBlocked ? ' cookbook-dep-blocked' : ''}" data-pkg-name="${esc(pkg.name)}" data-dep-pip="${esc(pkg.pip || '')}" data-dep-target="${isLocal ? 'local' : 'remote'}" data-dep-kind="${esc(pkg.kind || 'python')}">`
         + `<div class="cookbook-dep-info">`
         + `<div class="memory-item-title">${esc(pkg.name)}</div>`
         + `<div class="memory-item-meta" style="font-size:10px;opacity:0.5;margin-top:2px;">${esc(pkg.desc)}</div>`
         + note
+        + modeChips
         + `</div>`
         + `<span class="cookbook-dep-tag cookbook-dep-cat">${esc(pkg.category)}</span>`
         + _statusTag(pkg, isLocal, isSystemDep, winBlocked)
@@ -660,32 +683,58 @@ async function _fetchDependencies() {
       });
     });
 
-    // Wire the ⋮ menu on installed packages — currently just "Update".
+    // Wire the row menu. Installed pip packages get update/install actions;
+    // richer engine rows use the same menu for compact readiness details.
     function _showDepMenu(anchor) {
       document.querySelectorAll('.cookbook-dep-menu').forEach(d => d.remove());
       const row = anchor.closest('.cookbook-dep-row');
       if (!row) return;
+      const pkg = pkgs.find(p => p.name === row.dataset.pkgName) || {};
+      const modes = Array.isArray(pkg.modes) ? pkg.modes : [];
       const pipName = row.dataset.depPip;
       const pkgName = row.querySelector('.memory-item-title')?.textContent || pipName;
       const isLocalOnly = row.dataset.depTarget === 'local';
       const dropdown = document.createElement('div');
       dropdown.className = 'dropdown cookbook-dep-menu';
       const rect = anchor.getBoundingClientRect();
-      const minW = 150;
+      const minW = modes.length ? 260 : 150;
       let left = Math.min(rect.right - minW, window.innerWidth - minW - 8);
       left = Math.max(8, left);
       dropdown.style.cssText = `position:fixed;display:block;z-index:10001;top:${rect.bottom + 6}px;left:${left}px;right:auto;min-width:${minW}px;max-width:calc(100vw - 16px);background:var(--panel,var(--bg));border:1px solid var(--border);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,0.3);padding:6px;font-size:11px;`;
       const upIco = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2v6h-6"/><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M3 22v-6h6"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/></svg>';
-      const it = document.createElement('div');
-      it.className = 'dropdown-item-compact';
-      it.innerHTML = `<span class="dropdown-icon">${upIco}</span><span>Update</span>`;
-      it.title = `Update ${pkgName} to the latest version (pip install -U)`;
-      it.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        dropdown.remove();
-        await _installDep(pipName, pkgName, isLocalOnly, true, null);
-      });
-      dropdown.appendChild(it);
+      const addItem = (label, title, onClick, icon = upIco) => {
+        const it = document.createElement('div');
+        it.className = 'dropdown-item-compact';
+        it.innerHTML = `<span class="dropdown-icon">${icon}</span><span>${esc(label)}</span>`;
+        if (title) it.title = title;
+        it.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          dropdown.remove();
+          await onClick(e);
+        });
+        dropdown.appendChild(it);
+      };
+      if (modes.length) {
+        const details = document.createElement('div');
+        details.className = 'cookbook-dep-menu-details';
+        details.innerHTML = modes.map(m => {
+          const state = (m.status || 'missing').toLowerCase();
+          const detail = m.detail || '';
+          return `<div class="cookbook-dep-menu-mode cookbook-dep-menu-mode-${esc(state)}"><span>${esc(m.label)}</span><small>${esc(detail)}</small></div>`;
+        }).join('');
+        dropdown.appendChild(details);
+      }
+      if (pipName) {
+        addItem(pkg.installed ? 'Update Python package' : 'Install/repair Python package', `Run pip ${pkg.installed ? 'install -U' : 'install'} for ${pkgName} in the selected target environment`, async () => {
+          await _installDep(pipName, pkgName, isLocalOnly, !!pkg.installed, null);
+        });
+      }
+      if (!modes.length && !pipName) {
+        const it = document.createElement('div');
+        it.className = 'dropdown-item-compact muted';
+        it.textContent = 'No actions available';
+        dropdown.appendChild(it);
+      }
       document.body.appendChild(dropdown);
       const close = (ev) => {
         if (!dropdown.contains(ev.target) && ev.target !== anchor && !anchor.contains(ev.target)) {
@@ -695,7 +744,7 @@ async function _fetchDependencies() {
       };
       setTimeout(() => document.addEventListener('click', close, true), 10);
     }
-    list.querySelectorAll('.cookbook-dep-installed-btn').forEach(btn => {
+    list.querySelectorAll('.cookbook-dep-installed-btn, .cookbook-dep-menu-btn').forEach(btn => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         if (document.querySelector('.cookbook-dep-menu')) {

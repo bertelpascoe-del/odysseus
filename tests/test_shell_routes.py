@@ -14,6 +14,7 @@ from routes.shell_routes import (
     _running_in_container,
     _docker_row_status,
     _package_installed_from_probe,
+    _package_modes,
     _package_status_note,
     _reject_cross_site,
     _ssh_base_argv,
@@ -212,6 +213,10 @@ class TestPackageProbeStatus:
         assert _package_installed_from_probe("vllm", probe) is False
         assert "namespace" in _package_status_note("vllm", probe)
         assert "no vLLM CLI" in _package_status_note("vllm", probe)
+        modes = _package_modes("vllm", probe, {"docker": True, "docker_images": ["vllm/vllm-openai:cu130-nightly"]})
+        assert {"label": "CLI", "status": "missing", "detail": "No vllm executable on PATH"} in modes
+        assert any(mode["label"] == "Docker" and mode["status"] == "ready" for mode in modes)
+        assert any(mode["label"] == "Python" and mode["status"] == "warn" for mode in modes)
 
     def test_vllm_requires_cli_for_current_serve_command(self):
         probe = {
@@ -231,6 +236,11 @@ class TestPackageProbeStatus:
 
         assert _package_installed_from_probe("llama_cpp", probe) is True
         assert "native llama-server" in _package_status_note("llama_cpp", probe)
+        modes = _package_modes("llama_cpp", probe)
+        assert modes[0]["label"] == "Native"
+        assert modes[0]["status"] == "ready"
+        assert modes[1]["label"] == "Python"
+        assert modes[1]["status"] == "missing"
 
     def test_diffusers_requires_torch_too(self):
         missing_torch = {
