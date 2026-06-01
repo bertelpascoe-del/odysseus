@@ -1003,6 +1003,65 @@ function _parseServeCmdToFields(cmd) {
   return fields;
 }
 
+function _backendMode(readiness, backend, mode) {
+  return readiness?.backends?.[backend]?.modes?.[mode] || {};
+}
+
+function _modeOk(readiness, backend, mode) {
+  return !!_backendMode(readiness, backend, mode).ok;
+}
+
+function _modeDetail(readiness, backend, mode) {
+  const m = _backendMode(readiness, backend, mode);
+  return m.detail || m.path || m.version || '';
+}
+
+async function _fetchBackendReadinessForServe(host, platform, envKind, envPath) {
+  const params = new URLSearchParams();
+  if (host) params.set('host', host);
+  const sshPort = _getPort(host);
+  if (sshPort) params.set('ssh_port', sshPort);
+  if (platform) params.set('platform', platform);
+  // The readiness endpoint currently accepts venv activation paths. Conda
+  // activation needs a separate server-side env-kind parameter, so do not pass
+  // conda paths as venvs and accidentally probe the wrong Python.
+  if (envKind === 'venv' && envPath) params.set('venv', envPath);
+  const url = '/api/cookbook/backend-readiness' + (params.toString() ? '?' + params.toString() : '');
+  const res = await fetch(url, { credentials: 'same-origin' });
+  if (!res.ok) throw new Error(`readiness check failed (${res.status})`);
+  const data = await res.json();
+  if (!data || typeof data !== 'object') throw new Error('readiness check returned an invalid response');
+  return data;
+}
+
+function _servePreflightMessage(readiness, backend, envKind) {
+  const target = readiness?.server?.host ? `remote server ${readiness.server.host}` : 'local server';
+  if (envKind === 'conda') {
+    return '';
+  }
+  if (backend === 'vllm') {
+    if (_modeOk(readiness, 'vllm', 'cli')) return '';
+    const dockerReady = _modeOk(readiness, 'vllm', 'docker');
+    const dockerDetail = _modeDetail(readiness, 'vllm', 'docker');
+    return dockerReady
+      ? `vLLM CLI is missing on the selected ${target}. Docker image is available${dockerDetail ? ` (${dockerDetail})` : ''}, but Docker launch mode is not wired yet; use CLI mode only after installing vLLM in the selected env.`
+      : `vLLM CLI is missing on the selected ${target}. Install vLLM in the selected env, or use Docker mode once it is configured.`;
+  }
+  if (backend === 'llamacpp') {
+    if (_modeOk(readiness, 'llama_cpp', 'native') || _modeOk(readiness, 'llama_cpp', 'python')) return '';
+    return `llama.cpp is not ready on the selected ${target}. Install native llama-server or llama-cpp-python before serving GGUF models.`;
+  }
+  if (backend === 'sglang') {
+    if (_modeOk(readiness, 'sglang', 'python')) return '';
+    return `SGLang is not installed in the selected ${target} Python env.`;
+  }
+  if (backend === 'diffusers') {
+    if (_modeOk(readiness, 'diffusers', 'python')) return '';
+    return `Diffusers with torch is not installed in the selected ${target} Python env.`;
+  }
+  return '';
+}
+
 export async function _launchServeTask(shortName, repo, cmd, fields, hostOverride) {
   // Host resolution mirrors the download path: when the caller passes an explicit
   // host (resolved from the dropdown the user actually picked), use it and look
@@ -1011,6 +1070,29 @@ export async function _launchServeTask(shortName, repo, cmd, fields, hostOverrid
   const _host = (hostOverride !== undefined) ? (hostOverride || '') : (_envState.remoteHost || '');
   const _hsrv = _envState.servers.find(s => s.host === _host) || {};
   const _hplatform = _host ? (_hsrv.platform || '') : (_envState.platform || '');
+
+  // Capture the env + GPU pin used for THIS launch BEFORE any await. The serve
+  // panel temporarily writes these into _envState, calls us, then restores them.
+  const _usedEnv = _envState.env;
+  const _usedEnvPath = _envState.envPath;
+  const _usedGpus = _envState.gpus || '';
+
+  // Preflight before killing/replacing an existing server: if the selected
+  // local/remote target cannot launch this backend, leave any current task alone
+  // and explain the exact mismatch instead of creating a doomed tmux job.
+  try {
+    const _fields = fields || _parseServeCmdToFields(cmd) || {};
+    const _backend = _fields.backend || _parseServeCmdToFields(cmd)?.backend || 'vllm';
+    const readiness = await _fetchBackendReadinessForServe(_host, _hplatform, _usedEnv, _usedEnvPath);
+    const msg = _servePreflightMessage(readiness, _backend, _usedEnv);
+    if (msg) {
+      console.warn('[cookbook] serve preflight blocked launch', { backend: _backend, host: _host, message: msg, readiness });
+      uiModule.showToast(msg, 11000);
+      return;
+    }
+  } catch (e) {
+    console.warn('[cookbook] serve preflight unavailable; falling back to launcher validation', e);
+  }
 
   // Replace any serve already targeting this same host:port — you can't run two
   // servers on one port, so re-serving (or retrying) should stop & remove the
@@ -1036,15 +1118,6 @@ export async function _launchServeTask(shortName, repo, cmd, fields, hostOverrid
       }
     }
   } catch {}
-  // Capture the env + GPU pin used for THIS launch BEFORE building the request.
-  // The serve panel sets _envState.env/envPath/gpus, calls us, then restores them
-  // synchronously — and our payload is built after an `await`, so reading
-  // _envState there would see the restored (wrong) values. Persisting these lets
-  // a saved preset relaunch with the same venv + GPUs (otherwise a confirmed
-  // working config fails: no venv activation, no GPU pinning).
-  const _usedEnv = _envState.env;
-  const _usedEnvPath = _envState.envPath;
-  const _usedGpus = _envState.gpus || '';
   let envPrefix = '';
   if (_isWindows()) {
     if (_envState.env === 'venv' && _envState.envPath) {
