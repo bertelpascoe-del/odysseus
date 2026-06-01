@@ -599,8 +599,8 @@ function _rerenderCachedModels() {
           return;
         }
         const { host, platform, envKind, venvPath } = _selectedServeTargetForPanel();
-        note.textContent = 'Checking selected server readiness...';
-        note.style.display = '';
+        note.textContent = '';
+        note.style.display = 'none';
         try {
           const readiness = await _fetchBackendReadinessForServe(host, platform, envKind, venvPath);
           const vllm = readiness?.backends?.vllm?.modes || {};
@@ -623,17 +623,19 @@ function _rerenderCachedModels() {
             updateCmd();
           }
           const target = readiness?.server?.host ? readiness.server.host : 'local server';
-          if (cliOk) {
-            note.textContent = `vLLM CLI ready on ${target}.`;
-          } else if (dockerOk) {
-            note.textContent = `${switched ? 'Mode switched to Docker. ' : ''}vLLM CLI missing; Docker image detected${images[0] ? `: ${images[0]}` : ''}.`;
+          if (cliOk || dockerOk) {
+            note.textContent = '';
+            note.style.display = 'none';
           } else if (readiness?.tools?.docker?.ok) {
             note.textContent = `vLLM CLI missing; Docker is available but no vllm/vllm-openai image was found on ${target}.`;
+            note.style.display = '';
           } else {
             note.textContent = `vLLM CLI missing and Docker is not ready on ${target}.`;
+            note.style.display = '';
           }
         } catch (err) {
           note.textContent = `Readiness check unavailable: ${err?.message || err}`;
+          note.style.display = '';
         }
       }
       updateVllmReadinessNote();
